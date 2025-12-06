@@ -1,176 +1,157 @@
 <?php
-// Incluye el archivo que contiene la clase Carrito.
-// Esta clase maneja toda la lógica relacionada con los ítems del carrito en la base de datos.
+// Cargo la clase Carrito (maneja todo lo relacionado con los ítems en la BD)
 require_once __DIR__ . '/../models/Carrito.php';
 
-// Incluye el archivo con la clase User.
-// Esta clase permite buscar usuarios, validar tokens y obtener sus datos.
+// Cargo la clase User (sirve para buscar usuarios y validar el token)
 require_once __DIR__ . '/../models/User.php';
 
-// Incluye una clase utilitaria para enviar respuestas JSON homogéneas al frontend.
+// Cargo la clase Response (manda respuestas JSON con un formato uniforme)
 require_once __DIR__ . '/../utils/Response.php';
 
-// Declara la clase CarritoController, responsable de recibir las solicitudes HTTP
-// relacionadas con el carrito, validarlas y delegar la lógica al modelo correspondiente.
+// Controlador del carrito: recibe pedidos del frontend,
+// valida al usuario y llama al modelo Carrito para hacer las operaciones reales.
 class CarritoController {
 
-    // Propiedad que almacenará una instancia del modelo Carrito.
-    private $carrito;
+    private $carrito; // Acceso al modelo Carrito
+    private $user;    // Acceso al modelo User
 
-    // Propiedad que almacenará una instancia del modelo User.
-    private $user;
-
-    // El constructor se ejecuta cada vez que se crea un CarritoController.
     public function __construct() {
-
-        // Instancia el modelo Carrito para poder interactuar con la base de datos.
+        // Creo las instancias para poder usarlas en todos los métodos
         $this->carrito = new Carrito();
-
-        // Instancia el modelo User para validar el token y obtener datos del usuario.
         $this->user = new User();
     }
 
-    /** ==========================================
+    /** ================================
      *  OBTENER CARRITO
-     *  ========================================== */
-    // Este método recibe un token, valida su autenticidad y devuelve los productos del carrito del usuario.
+     *  ================================ */
+    // Devuelve el carrito del usuario según su token
+    //ayuda a guardar las cosas 'guardadas' en el carrito de X usuario
     public function obtener(string $token): void {
 
-        // Se busca el usuario correspondiente al token.
-        // Si el token es inválido o expiró, este método devuelve null/false.
+        // Verifica el token y obtiene los datos del usuario
         $u = $this->user->findByToken($token);
 
-        // Si no se encontró usuario válido, se retorna un error 403 y se interrumpe la ejecución.
+        // Si no existe usuario → no tiene permiso
         if (!$u) { 
-            Response::json(['mensaje' => 'No autorizado'], 403); 
+            Response::json(['mensaje' => 'No autorizado'], 403);
             return; 
         }
 
-        // Llama al modelo Carrito para obtener todos los ítems del usuario autenticado.
+        // Busca todos los ítems del carrito del usuario
         $items = $this->carrito->obtener((int)$u['id']);
 
-        // Retorna los ítems como JSON con código 200.
+        // Envía los ítems como JSON
         Response::json($items);
     }
 
-    /** ==========================================
-     *  AGREGAR PRODUCTO
-     *  ========================================== */
-    // Agrega un nuevo producto al carrito del usuario.
+    /** ================================
+     *  AGREGAR PRODUCTO AL CARRITO
+     *  ================================ */
     public function agregar(string $token, array $data): void {
 
-        // Valida el token del usuario.
+        // Valida el token
         $u = $this->user->findByToken($token);
 
-        // Si no está autorizado, se envía un 403 y se corta el flujo.
+        // Si es inválido → no deja continuar
         if (!$u) { 
-            Response::json(['mensaje' => 'No autorizado'], 403); 
+            Response::json(['mensaje' => 'No autorizado'], 403);
             return; 
         }
 
-        // Se intenta agregar el producto al carrito.
-        // Si algún dato no viene en el request, se usa un valor por defecto.
+        // Inserta el producto en el carrito
+        // Si faltan datos, usa valores por defecto
         $ok = $this->carrito->agregar(
-            (int)$u['id'],                         // ID del usuario
-            (int)($data['id_producto'] ?? 0),      // ID del producto
+            (int)$u['id'],                         // Usuario dueño del carrito
+            (int)($data['id_producto'] ?? 0),      // Producto
             (int)($data['cantidad'] ?? 1),         // Cantidad
-            (float)($data['precio_unitario'] ?? 0) // Precio unitario
+            (float)($data['precio_unitario'] ?? 0) // Precio
         );
 
-        // Luego de insertar/actualizar, se obtiene el carrito actualizado.
+        // Obtiene el carrito actualizado
         $items = $this->carrito->obtener((int)$u['id']);
 
-        // Se envía una respuesta con éxito o error.
-        // Si la operación fue correcta, se responde con código 201 (creado).
+        // Devuelve si funcionó y el carrito actualizado
         Response::json([
             'success' => (bool)$ok,
             'carrito' => $items
         ], $ok ? 201 : 400);
     }
 
-    /** ==========================================
+    /** ================================
      *  ACTUALIZAR CANTIDAD
-     *  ========================================== */
-    // Actualiza la cantidad de un ítem específico del carrito.
+     *  ================================ */
     public function actualizar(string $token, int $idDetalleCarrito, array $data): void {
 
-        // Valida el token del usuario.
+        // Valida el token
         $u = $this->user->findByToken($token);
 
-        // Si no es válido, se corta el proceso.
+        // Si no está autorizado
         if (!$u) { 
-            Response::json(['mensaje' => 'No autorizado'], 403); 
+            Response::json(['mensaje' => 'No autorizado'], 403);
             return; 
         }
 
-        // Obtiene la cantidad que se desea establecer.
-        // Si no viene en el request, se usa 1 como cantidad por defecto.
+        // Nueva cantidad (si no viene, la deja en 1)
         $cantidad = (int)($data['cantidad'] ?? 1);
 
-        // Actualiza el detalle del carrito.
-        // Aquí se usa expresamente el ID del detalle del carrito, no el ID del producto.
-        $ok = $this->carrito->actualizarDetalle(
-            $idDetalleCarrito,
-            $cantidad
-        );
+        // Actualiza ese ítem del carrito
+        $ok = $this->carrito->actualizarDetalle($idDetalleCarrito, $cantidad);
 
-        // Recupera el carrito actualizado.
+        // Obtiene el carrito actualizado
         $items = $this->carrito->obtener((int)$u['id']);
 
-        // Devuelve la respuesta con éxito o error según el resultado.
+        // Devuelve el resultado
         Response::json([
             'success' => (bool)$ok,
             'carrito' => $items
         ], $ok ? 200 : 400);
     }
 
-    /** ==========================================
-     *  ELIMINAR ITEM DEL CARRITO
-     *  ========================================== */
-    // Elimina un solo ítem del carrito utilizando su ID.
+    /** ================================
+     *  ELIMINAR UN ÍTEM DEL CARRITO
+     *  ================================ */
     public function eliminar(string $token, int $idDetalleCarrito): void {
 
-        // Valida el token del usuario.
+        // Valida el token
         $u = $this->user->findByToken($token);
 
-        // Si es inválido, retorna error 403 y detiene el flujo.
+        // Si no está autorizado
         if (!$u) { 
-            Response::json(['mensaje' => 'No autorizado'], 403); 
+            Response::json(['mensaje' => 'No autorizado'], 403);
             return; 
         }
 
-        // Llama al modelo Carrito para eliminar el registro específico del carrito.
+        // Borra el ítem del carrito según su ID
         $ok = $this->carrito->eliminarDetalle($idDetalleCarrito);
 
-        // Obtiene el carrito actualizado después de la eliminación.
+        // Obtiene el carrito luego de eliminar
         $items = $this->carrito->obtener((int)$u['id']);
 
-        // Retorna el estado del carrito junto con un indicador de éxito o error.
+        // Devuelve la respuesta
         Response::json([
             'success' => (bool)$ok,
             'carrito' => $items
         ], $ok ? 200 : 400);
     }
 
-    /** ==========================================
-     *  VACIAR CARRITO
-     *  ========================================== */
-    // Elimina todos los ítems del carrito del usuario.
+    /** ================================
+     *  VACIAR TODO EL CARRITO
+     *  ================================ */
     public function vaciar(string $token): void {
 
-        // Valida el token del usuario antes de proceder.
+        // Valida token
         $u = $this->user->findByToken($token);
 
-        // Si no es válido, devuelve error y corta el flujo.
+        // Si falla → no permite la acción
         if (!$u) { 
-            Response::json(['mensaje' => 'No autorizado'], 403); 
+            Response::json(['mensaje' => 'No autorizado'], 403);
             return; 
         }
 
-        // Elimina todos los ítems del carrito del usuario enviado.
+        // Elimina todos los ítems del carrito del usuario
         $ok = $this->carrito->vaciar((int)$u['id']);
 
-        // Devuelve un carrito vacío y un estado de éxito o fallo.
+        // Devuelve el carrito vacío
         Response::json([
             'success' => (bool)$ok,
             'carrito' => []
